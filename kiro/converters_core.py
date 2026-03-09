@@ -38,9 +38,11 @@ from loguru import logger
 
 from kiro.config import (
     TOOL_DESCRIPTION_MAX_LENGTH,
+    TOOL_DESCRIPTION_TRUNCATE,
     FAKE_REASONING_ENABLED,
     FAKE_REASONING_MAX_TOKENS,
 )
+from kiro.tool_compressor import compress_tool_description
 
 
 # ==================================================================================================
@@ -458,6 +460,22 @@ def process_tools_with_long_descriptions(
         if len(description) <= TOOL_DESCRIPTION_MAX_LENGTH:
             # Description is short - leave as is
             processed_tools.append(tool)
+        elif TOOL_DESCRIPTION_TRUNCATE:
+            # Smart compression mode: intelligently compress description
+            compressed_description = compress_tool_description(
+                description, 
+                TOOL_DESCRIPTION_MAX_LENGTH
+            )
+            logger.debug(
+                f"Tool '{tool.name}' description compressed: {len(description)} -> {len(compressed_description)} chars "
+                f"({(1 - len(compressed_description) / len(description)) * 100:.1f}% reduction)"
+            )
+            processed_tool = UnifiedTool(
+                name=tool.name,
+                description=compressed_description,
+                input_schema=tool.input_schema
+            )
+            processed_tools.append(processed_tool)
         else:
             # Description is too long - move to system prompt
             logger.debug(

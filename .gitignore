@@ -1,6 +1,9 @@
-# Environment
+# Environment (NEVER COMMIT!)
 .env
 .env.local
+.env.production
+.env.*
+!.env.example
 
 # IDE
 .vscode/
@@ -16,10 +19,16 @@ __pycache__/
 *.egg-info/
 dist/
 build/
+venv/
+.venv/
 
 # Debug logs (generated when DEBUG_MODE is enabled)
+debug_logs/
 debug_logs*/
 debug*.json
+debug*.log
+*.log
+logs.txt
 
 # Project-specific
 _notes/
@@ -29,3 +38,8 @@ requests/
 .pytest_cache/
 .coverage
 htmlcov/
+test_compressor.py
+
+# OS
+.DS_Store
+Thumbs.db

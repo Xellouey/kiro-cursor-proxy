@@ -37,11 +37,13 @@ from loguru import logger
 from kiro.config import (
     PROXY_API_KEY,
     APP_VERSION,
+    CONTEXT_AUTO_TRIM,
 )
 from kiro.models_openai import (
     OpenAIModel,
     ModelList,
     ChatCompletionRequest,
+    ChatMessage,
 )
 from kiro.auth import KiroAuthManager, AuthType
 from kiro.cache import ModelInfoCache
@@ -50,6 +52,7 @@ from kiro.converters_openai import build_kiro_payload
 from kiro.streaming_openai import stream_kiro_to_openai, collect_stream_response, stream_with_first_token_retry
 from kiro.http_client import KiroHttpClient
 from kiro.utils import generate_conversation_id
+from kiro.context_compactor import should_compact, compact_conversation
 
 # Import debug_logger
 try:
@@ -180,7 +183,6 @@ async def chat_completions(request: Request, request_data: ChatCompletionRequest
     # Check for truncation recovery opportunities
     from kiro.truncation_state import get_tool_truncation, get_content_truncation
     from kiro.truncation_recovery import generate_truncation_tool_result, generate_truncation_user_message
-    from kiro.models_openai import ChatMessage
     
     modified_messages = []
     tool_results_modified = 0
@@ -228,6 +230,28 @@ async def chat_completions(request: Request, request_data: ChatCompletionRequest
     if tool_results_modified > 0 or content_notices_added > 0:
         request_data.messages = modified_messages
         logger.info(f"Truncation recovery: modified {tool_results_modified} tool_result(s), added {content_notices_added} content notice(s)")
+    
+    # Context compaction - summarize old messages if context is too large
+    was_compacted = False
+    if CONTEXT_AUTO_TRIM:
+        messages_raw = [msg.model_dump() for msg in request_data.messages]
+        if should_compact(messages_raw):
+            # Get shared HTTP client for compaction request
+            shared_client = request.app.state.http_client
+            
+            try:
+                compacted_messages, was_compacted, summary = await compact_conversation(
+                    messages_raw,
+                    auth_manager,
+                    shared_client
+                )
+                
+                if was_compacted:
+                    # Reconstruct ChatMessage objects from compacted data
+                    request_data.messages = [ChatMessage(**m) for m in compacted_messages]
+                    logger.info(f"Context compacted via LLM summarization")
+            except Exception as e:
+                logger.warning(f"Context compaction failed, continuing with original messages: {e}")
     
     # Generate conversation ID for Kiro API (random UUID, not used for tracking)
     conversation_id = generate_conversation_id()
@@ -335,6 +359,40 @@ async def chat_completions(request: Request, request_data: ChatCompletionRequest
                 streaming_error = None
                 client_disconnected = False
                 try:
+                    # Inject compaction notification at the start of stream
+                    if was_compacted:
+                        import time
+                        # #region agent log
+                        import json as _json
+                        _log_entry = {
+                            "sessionId": "3522b1",
+                            "id": f"log_{int(time.time()*1000)}_E",
+                            "timestamp": int(time.time() * 1000),
+                            "location": "routes_openai.py:stream_wrapper:compaction_notice",
+                            "message": "Injecting compaction notification into stream",
+                            "data": {"was_compacted": True},
+                            "hypothesisId": "E"
+                        }
+                        try:
+                            with open("/var/.cursor/debug-3522b1.log", "a") as _f:
+                                _f.write(_json.dumps(_log_entry) + "\n")
+                        except Exception:
+                            pass
+                        # #endregion
+                        
+                        compaction_notice = {
+                            "id": f"chatcmpl-compact-{int(time.time())}",
+                            "object": "chat.completion.chunk",
+                            "created": int(time.time()),
+                            "model": request_data.model,
+                            "choices": [{
+                                "index": 0,
+                                "delta": {"role": "assistant", "content": "📦 *[Context summarized to manage conversation size]*\n\n"},
+                                "finish_reason": None
+                            }]
+                        }
+                        yield f"data: {json.dumps(compaction_notice)}\n\n"
+                    
                     async for chunk in stream_kiro_to_openai(
                         http_client.client,
                         response,

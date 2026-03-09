@@ -297,6 +297,10 @@ DEFAULT_MAX_INPUT_TOKENS: int = 200000
 # Set to 0 to disable (not recommended - will cause Kiro API errors).
 TOOL_DESCRIPTION_MAX_LENGTH: int = int(os.getenv("TOOL_DESCRIPTION_MAX_LENGTH", "10000"))
 
+# If true, truncate long tool descriptions instead of moving to system prompt
+# This is useful when system prompt size is also limited (e.g., Cursor IDE with many tools)
+TOOL_DESCRIPTION_TRUNCATE: bool = os.getenv("TOOL_DESCRIPTION_TRUNCATE", "false").lower() in ("true", "1", "yes")
+
 # ==================================================================================================
 # Truncation Recovery Settings
 # ==================================================================================================
@@ -440,6 +444,36 @@ FAKE_REASONING_OPEN_TAGS: List[str] = ["<thinking>", "<think>", "<reasoning>", "
 # Default: 30 characters (enough for longest tag + some whitespace)
 FAKE_REASONING_INITIAL_BUFFER_SIZE: int = int(os.getenv("FAKE_REASONING_INITIAL_BUFFER_SIZE", "20"))
 
+
+# ==================================================================================================
+# Context Management Settings (Auto-compaction of conversation history)
+# ==================================================================================================
+
+# Enable automatic context compaction when conversation history is too large
+# When enabled, gateway will use LLM to summarize old messages, preserving important context
+# Default: true (enabled)
+CONTEXT_AUTO_TRIM: bool = os.getenv("CONTEXT_AUTO_TRIM", "true").lower() in ("true", "1", "yes")
+
+# Maximum total characters in conversation history before compaction triggers
+# Compaction triggers at ~70% of this value to leave room for response
+# 1 token ≈ 4 characters, so 350000 chars ≈ 87k tokens (safe for 200k window)
+# Default: 350000 (≈87k tokens)
+CONTEXT_MAX_CHARS: int = int(os.getenv("CONTEXT_MAX_CHARS", "350000"))
+
+# Number of recent messages to always keep intact (never summarize)
+# For coding with tool calls: each tool call = 2 messages (call + result)
+# 15 messages = ~7 full tool call cycles - good for maintaining current task context
+# Default: 15 messages
+CONTEXT_KEEP_RECENT: int = int(os.getenv("CONTEXT_KEEP_RECENT", "15"))
+
+# Compaction threshold - trigger compaction when context reaches this percentage
+# Lower = more aggressive compaction, leaves more room for response
+# Default: 0.70 (70% of CONTEXT_MAX_CHARS)
+CONTEXT_COMPACTION_THRESHOLD: float = float(os.getenv("CONTEXT_COMPACTION_THRESHOLD", "0.70"))
+
+# Model to use for compaction summarization (faster/cheaper model recommended)
+# Default: claude-sonnet-4-20250514 (good balance of speed and quality)
+CONTEXT_COMPACTION_MODEL: str = os.getenv("CONTEXT_COMPACTION_MODEL", "claude-sonnet-4-20250514")
 
 # ==================================================================================================
 # Application Version

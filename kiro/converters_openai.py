@@ -318,6 +318,9 @@ def build_kiro_payload(
     Raises:
         ValueError: If there are no messages to send
     """
+    # Note: Context compaction is now handled in routes_openai.py before this function
+    # This allows async LLM-based summarization with access to auth_manager and http_client
+    
     # Convert messages to unified format
     system_prompt, unified_messages = convert_openai_messages_to_unified(request_data.messages)
     
